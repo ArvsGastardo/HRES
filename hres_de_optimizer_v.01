@@ -1,0 +1,96 @@
+function de_hres_mean_best
+    % Differential Evolution for HRES TD+LPSP Minimization
+    % Tracks mean and best fitness per generation
+
+    % Reference Data
+    data.Demand = 4.77;
+    data.Solar = 2.46;
+    data.Wind = 1.49;
+    data.BattCharge = 0.50;
+    data.BattDischarge = 0.47;
+    data.SOC = 80.95;
+
+    % DE parameters
+    num_agents = 30;
+    num_vars = 3;
+    max_iters = 100;
+    Fm = 0.8; Cr = 0.9;  
+    lb = [0.1 0.1 10]; ub = [5 5 100];
+
+    % Initialize population
+    X = rand(num_agents,num_vars).*(ub-lb)+lb;
+    fitness_vals = arrayfun(@(i) fitness(X(i,:),data),1:num_agents)';
+    [best_val, idx] = min(fitness_vals);
+    best_sol = X(idx,:);
+    
+    conv_best = zeros(max_iters,1);
+    conv_mean = zeros(max_iters,1);
+
+    % DE main loop
+    for it=1:max_iters
+        for i=1:num_agents
+            % Mutation
+            idxs = randperm(num_agents,3);
+            while any(idxs==i)
+                idxs = randperm(num_agents,3);
+            end
+            a = X(idxs(1),:); b = X(idxs(2),:); c = X(idxs(3),:);
+            mutant = a + Fm*(b-c);
+
+            % Crossover
+            trial = X(i,:);
+            j_rand = randi(num_vars);
+            for j=1:num_vars
+                if rand<Cr || j==j_rand
+                    trial(j) = mutant(j);
+                end
+            end
+
+            % Bound check
+            trial = max(min(trial, ub), lb);
+
+            % Selection
+            f_trial = fitness(trial, data);
+            if f_trial < fitness_vals(i)
+                X(i,:) = trial;
+                fitness_vals(i) = f_trial;
+            end
+        end
+
+        % Update global best
+        [curr_best, idx] = min(fitness_vals);
+        if curr_best < best_val
+            best_val = curr_best;
+            best_sol = X(idx,:);
+        end
+
+        % Store convergence
+        conv_best(it) = best_val;
+        conv_mean(it) = mean(fitness_vals);
+    end
+
+    % Display result
+    fprintf('DE Optimal Solution:\nCharge = %.4f kW, Discharge = %.4f kW, SOC = %.2f%%\nObjective = %.4f\n',...
+        best_sol(1), best_sol(2), best_sol(3), best_val);
+
+    % Plot convergence
+    figure;
+    plot(conv_best,'b-','LineWidth',2); hold on;
+    plot(conv_mean,'r--','LineWidth',2);
+    xlabel('Generation'); ylabel('Objective Value');
+    legend('Best','Mean'); title('DE Convergence (Best & Mean)'); grid on;
+end
+
+function F = fitness(x, data)
+    P_charge = x(1);
+    P_discharge = x(2);
+    SOC_target = x(3);
+
+    supply = data.Solar + data.Wind + P_discharge;
+    deficit = max(0, data.Demand - supply);
+    TD = deficit;
+    LPSP = deficit / data.Demand;
+    SOC_error = abs(SOC_target - data.SOC)/100;
+
+    F = 0.5*TD + 0.4*LPSP + 0.1*SOC_error;
+end

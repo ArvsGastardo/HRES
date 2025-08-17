@@ -1,0 +1,65 @@
+function hres_ga_optimizer()
+    % HRES_GA_OPTIMIZER
+    % Genetic Algorithm optimization for HRES with Demand, Solar, Wind, Battery
+    % Optimizes: Charge Rate (kW), Discharge Rate (kW), SOC Target (%)
+    % Objective: Minimize w1*TD + w2*LPSP
+
+    % Fixed system values
+    Demand = 4.77;           % kW
+    Solar = 2.46;            % kW
+    Wind = 1.49;             % kW
+    P_charge = 0.50;         % kW
+    P_discharge = 0.47;      % kW
+    SOC_current = 80.95;     % %
+
+    % Optimization parameters
+    lb = [0.1, 0.1, 20];   % lower bounds [P_charge, P_discharge, SOC_target]
+    ub = [2.0, 2.0, 95];   % upper bounds
+
+    % Objective function
+    fitnessFcn = @(x) hres_objective(x, Demand, Solar, Wind, P_charge, P_discharge, SOC_current);
+
+    % GA options
+    options = optimoptions('ga',...
+        'PopulationSize', 40,...
+        'MaxGenerations', 100,...
+        'Display', 'iter',...
+        'PlotFcn', {@gaplotbestf});
+
+    % Run GA
+    [x_opt, fval] = ga(fitnessFcn, 3, [], [], [], [], lb, ub, [], options);
+
+    % Display results
+    fprintf('Optimal Charge Rate (kW): %.4f\n', x_opt(1));
+    fprintf('Optimal Discharge Rate (kW): %.4f\n', x_opt(2));
+    fprintf('Optimal SOC Target (%%): %.2f\n', x_opt(3));
+    fprintf('Objective Function Value: %.6f\n', fval);
+end
+
+function F = hres_objective(x, Demand, Solar, Wind, P_charge, P_discharge, SOC)
+    % Decision variables
+    P_charge_opt = x(1);
+    P_discharge_opt = x(2);
+    SOC_target = x(3);
+
+    % Effective available supply
+    Supply = Solar + Wind + min(P_discharge, P_discharge_opt);
+
+    % Deficit
+    TD = max(0, Demand - Supply);
+
+    % Loss of Power Supply Probability
+    LPSP = TD / Demand;
+
+    % Weight factors
+    w1 = 0.5; 
+    w2 = 0.5;
+
+    % Objective function
+    F = w1*TD + w2*LPSP;
+
+    % SOC penalty (avoid going below target)
+    if SOC < SOC_target
+        F = F + 10*(SOC_target - SOC)/100; 
+    end
+end

@@ -1,0 +1,85 @@
+function pso_hres_mean_best
+    % Particle Swarm Optimization for HRES TD+LPSP Minimization
+    % Tracks mean and best fitness per iteration
+
+    % Reference Data
+    data.Demand = 4.77;
+    data.Solar = 2.46;
+    data.Wind = 1.49;
+    data.BattCharge = 0.50;
+    data.BattDischarge = 0.47;
+    data.SOC = 80.95;
+
+    % Optimization parameters
+    num_particles = 30;
+    num_vars = 3;
+    max_iters = 100;
+    lb = [0.1 0.1 10];   
+    ub = [5 5 100];      
+
+    % Initialize particles
+    X = rand(num_particles, num_vars) .* (ub - lb) + lb;
+    V = zeros(num_particles, num_vars);
+    pBest = X;
+    pBest_val = arrayfun(@(i) fitness(X(i,:), data), 1:num_particles)';
+    [gBest_val, idx] = min(pBest_val);
+    gBest = X(idx,:);
+
+    % Track convergence
+    conv_best = zeros(max_iters,1);
+    conv_mean = zeros(max_iters,1);
+
+    % PSO loop
+    w = 0.7; c1 = 1.5; c2 = 1.5;
+    for it = 1:max_iters
+        for i = 1:num_particles
+            % Update velocity & position
+            V(i,:) = w*V(i,:) + c1*rand*(pBest(i,:) - X(i,:)) + c2*rand*(gBest - X(i,:));
+            X(i,:) = X(i,:) + V(i,:);
+            X(i,:) = max(min(X(i,:), ub), lb);
+
+            % Evaluate fitness
+            f = fitness(X(i,:), data);
+            if f < pBest_val(i)
+                pBest(i,:) = X(i,:);
+                pBest_val(i) = f;
+            end
+        end
+
+        % Update global best
+        [best_f, idx] = min(pBest_val);
+        if best_f < gBest_val
+            gBest = pBest(idx,:);
+            gBest_val = best_f;
+        end
+
+        % Store convergence
+        conv_best(it) = gBest_val;
+        conv_mean(it) = mean(pBest_val);
+    end
+
+    % Display result
+    fprintf('PSO Optimal Solution:\nCharge = %.4f kW, Discharge = %.4f kW, SOC = %.2f%%\nObjective = %.4f\n',...
+        gBest(1), gBest(2), gBest(3), gBest_val);
+
+    % Plot convergence
+    figure; 
+    plot(conv_best,'b-', 'LineWidth',2); hold on;
+    plot(conv_mean,'r--', 'LineWidth',2); 
+    xlabel('Iteration'); ylabel('Objective Value');
+    legend('Best','Mean'); title('PSO Convergence (Best & Mean)'); grid on;
+end
+
+function F = fitness(x, data)
+    P_charge = x(1);
+    P_discharge = x(2);
+    SOC_target = x(3);
+
+    supply = data.Solar + data.Wind + P_discharge;
+    deficit = max(0, data.Demand - supply);
+    TD = deficit;
+    LPSP = deficit / data.Demand;
+    SOC_error = abs(SOC_target - data.SOC)/100;
+
+    F = 0.5*TD + 0.4*LPSP + 0.1*SOC_error;
+end
